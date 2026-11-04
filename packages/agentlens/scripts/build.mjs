@@ -37,8 +37,12 @@ try {
   copyBuildOutput(resolve(buildRoot, "types/register.d.ts"), resolve(distRoot, "register.d.ts"));
   copyBuildOutput(resolve(buildRoot, "esm/provider-inference.js"), resolve(distRoot, "provider-inference.js"));
   copyBuildOutput(resolve(buildRoot, "cjs/provider-inference.js"), resolve(distRoot, "provider-inference.cjs"));
+  copyBuildOutput(resolve(buildRoot, "types/provider-inference.d.ts"), resolve(distRoot, "provider-inference.d.ts"));
+  copyBuildOutput(resolve(buildRoot, "esm/failover.js"), resolve(distRoot, "failover.js"));
+  copyBuildOutput(resolve(buildRoot, "cjs/failover.js"), resolve(distRoot, "failover.cjs"));
+  copyBuildOutput(resolve(buildRoot, "types/failover.d.ts"), resolve(distRoot, "failover.d.ts"));
   const commonJsEntry = resolve(distRoot, "index.cjs");
-  writeFileSync(commonJsEntry, readFileSync(commonJsEntry, "utf8").replaceAll("./provider-inference.js", "./provider-inference.cjs"));
+  writeFileSync(commonJsEntry, readFileSync(commonJsEntry, "utf8").replaceAll("./provider-inference.js", "./provider-inference.cjs").replaceAll("./failover.js", "./failover.cjs"));
   const commonJsRegister = resolve(distRoot, "register.cjs");
   writeFileSync(commonJsRegister, readFileSync(commonJsRegister, "utf8").replaceAll("./index.js", "./index.cjs"));
 } finally {

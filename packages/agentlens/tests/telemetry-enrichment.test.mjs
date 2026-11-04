@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
-import agentlens from "agentrelay-sdk";
+import agentlens from "agentlens";
 
 const recordedEvents = [];
 const originalFetch = globalThis.fetch;
+const originalKeys = {
+  autoFallback: process.env.AGENTLENS_AUTO_FALLBACK,
+  fallback: process.env.AGENTLENS_FALLBACK,
+  slow: process.env.AGENTLENS_SLOW_MS,
+};
+process.env.AGENTLENS_AUTO_FALLBACK = "false";
 
 globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.toString();
@@ -63,4 +69,8 @@ assert.ok(recordedEvents.every((event) => event.instrumentationType === "native"
 assert.ok(recordedEvents.every((event) => !("contents" in event) && !("body" in event)));
 
 globalThis.fetch = originalFetch;
+for (const [key, value] of Object.entries(originalKeys)) {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
 console.log("Provider telemetry enrichment passed.");

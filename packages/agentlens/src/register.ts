@@ -1,9 +1,10 @@
 /**
  * Zero-config server registration for supported fetch-based AI providers.
  *
- * Put `import "agentrelay-sdk/register"` in the file that starts your Node server
- * after setting AGENTLENS_API_KEY. The default client then observes supported
- * provider fetch requests without changing those provider call sites.
+ * Put `import "agentlens/register"` in the file that starts your Node server
+ * after setting AGENTLENS_API_KEY (or just `import "agentlens"` — both paths
+ * read the environment). The default client then observes supported provider
+ * fetch requests without changing those provider call sites.
  */
 
 import { init } from "./index.js";
@@ -24,12 +25,9 @@ if (typeof window === "undefined") {
 
   if (!apiKey) {
     console.warn(
-      "[Agentrelay] Automatic setup is waiting for AGENTLENS_API_KEY. Add the project key to your server environment, then restart your app.",
+      "[AgentLens] Automatic setup is waiting for AGENTLENS_API_KEY. Add the project key to your server environment, then restart your app.",
     );
   } else {
-    init({
-      apiKey,
-      ...(environment.AGENTLENS_ENDPOINT?.trim() ? { endpoint: environment.AGENTLENS_ENDPOINT.trim() } : {}),
-    });
+    init();
   }
 }

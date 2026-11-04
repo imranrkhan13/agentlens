@@ -5,6 +5,15 @@
  */
 
 import {
+  buildFailoverArgs,
+  isFailoverResponse,
+  orderFailoverChain,
+  parseFailoverSource,
+  readFailoverConfig,
+  recordProviderHealth,
+  type FailoverConfig,
+} from "./failover.js";
+import {
   extractProviderResponseUsage,
   inferErrorCategory,
   inspectProviderRequest,
@@ -19,9 +28,9 @@ export type InstrumentationType = "native" | "generic";
 export interface AgentLensConfig {
   /** A project ingestion key. Keep it in a server-side environment variable. */
   apiKey: string;
-  /** Agentrelay API root, without `/v1`. Defaults to http://localhost:8001. */
+  /** AgentLens API root, without `/v1`. Defaults to http://localhost:8001. */
   endpoint?: string;
-  /** Maximum time to wait for the Agentrelay ingestion API. Defaults to 5000 ms. */
+  /** Maximum time to wait for the AgentLens ingestion API. Defaults to 5000 ms. */
   timeoutMs?: number;
   /**
    * Allow browser telemetry during local development. Never enable this in
@@ -58,7 +67,7 @@ export interface TelemetryEvent {
 export interface TelemetryDelivery {
   /** HTTP status returned by the ingestion API. */
   status: number;
-  /** Agentrelay request ID, when the API returned one. */
+  /** AgentLens request ID, when the API returned one. */
   requestId?: string;
 }
 
@@ -90,7 +99,7 @@ export class AgentLensHttpError extends AgentLensError {
       : " The server did not provide a response body.";
     const requestId = options.requestId ? ` Request ID: ${options.requestId}.` : "";
     super(
-      `Agentrelay telemetry request failed: POST ${options.url} returned ${options.status} ${options.statusText}.${responseSummary}${requestId}`,
+      `AgentLens telemetry request failed: POST ${options.url} returned ${options.status} ${options.statusText}.${responseSummary}${requestId}`,
     );
     this.name = "AgentLensHttpError";
     this.status = options.status;
@@ -106,6 +115,7 @@ type ActiveConfig = {
   timeoutMs: number;
   allowBrowser: boolean;
   autoInstrumentFetch: boolean;
+  failover: FailoverConfig;
 };
 
 type EventPayload = {
@@ -140,25 +150,25 @@ function assertServerRuntime(allowBrowser = false, warnInBrowser = false): void 
   if (typeof window !== "undefined") {
     if (allowBrowser || isDevelopmentRuntime()) {
       if (warnInBrowser) {
-        console.warn("[Agentrelay] Browser mode enabled. Do not use ingestion keys in production.");
+        console.warn("[AgentLens] Browser mode enabled. Do not use ingestion keys in production.");
       }
     } else {
       throw new AgentLensError(
-        "Agentrelay ingestion keys must only be used in server-side code, never in browser code.",
+        "AgentLens ingestion keys must only be used in server-side code, never in browser code.",
       );
     }
   }
 
   if (typeof globalThis.fetch !== "function") {
     throw new AgentLensError(
-      "Agentrelay requires a Fetch implementation. Use Node.js 18 or newer, or provide a compatible global fetch.",
+      "AgentLens requires a Fetch implementation. Use Node.js 18 or newer, or provide a compatible global fetch.",
     );
   }
 }
 
 function readRequiredString(value: unknown, name: string): string {
   if (typeof value !== "string" || !value.trim()) {
-    throw new AgentLensError(`Agentrelay ${name} must be a non-empty string.`);
+    throw new AgentLensError(`AgentLens ${name} must be a non-empty string.`);
   }
   return value.trim();
 }
@@ -169,22 +179,22 @@ function normalizeEndpoint(value: string): string {
     parsed = new URL(value);
   } catch (cause) {
     throw new AgentLensError(
-      "Agentrelay endpoint must be a valid absolute http or https URL, for example http://localhost:8001.",
+      "AgentLens endpoint must be a valid absolute http or https URL, for example http://localhost:8001.",
       { cause },
     );
   }
 
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new AgentLensError("Agentrelay endpoint must use the http or https protocol.");
+    throw new AgentLensError("AgentLens endpoint must use the http or https protocol.");
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash) {
-    throw new AgentLensError("Agentrelay endpoint must be a plain API root URL without credentials, query parameters, or a hash.");
+    throw new AgentLensError("AgentLens endpoint must be a plain API root URL without credentials, query parameters, or a hash.");
   }
 
   const pathname = parsed.pathname.replace(/\/+$/, "");
   if (pathname === "/v1" || pathname.endsWith("/v1")) {
     throw new AgentLensError(
-      "Agentrelay endpoint must be the API root, not a /v1 URL. Use http://localhost:8001 instead of http://localhost:8001/v1.",
+      "AgentLens endpoint must be the API root, not a /v1 URL. Use http://localhost:8001 instead of http://localhost:8001/v1.",
     );
   }
 
@@ -194,7 +204,7 @@ function normalizeEndpoint(value: string): string {
 
 function assertPositiveTimeout(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new AgentLensError("Agentrelay timeoutMs must be a positive finite number.");
+    throw new AgentLensError("AgentLens timeoutMs must be a positive finite number.");
   }
   return value;
 }
@@ -202,48 +212,69 @@ function assertPositiveTimeout(value: unknown): number {
 function readOptionalBoolean(value: unknown, name: string, defaultValue: boolean): boolean {
   if (value === undefined) return defaultValue;
   if (typeof value !== "boolean") {
-    throw new AgentLensError(`Agentrelay ${name} must be a boolean when supplied.`);
+    throw new AgentLensError(`AgentLens ${name} must be a boolean when supplied.`);
   }
   return value;
 }
 
-/** Configure the process-wide Agentrelay telemetry client. */
-export function init(config: AgentLensConfig): void {
-  assertServerRuntime(config?.allowBrowser === true, true);
-  if (!config || typeof config !== "object") {
-    throw new AgentLensError("Agentrelay init requires a configuration object.");
+/** Configure the process-wide AgentLens telemetry client. */
+export function init(config?: AgentLensConfig): void {
+  const effectiveConfig: Partial<AgentLensConfig> = config ?? readEnvironmentConfig();
+  assertServerRuntime(effectiveConfig?.allowBrowser === true, true);
+  if (!effectiveConfig || typeof effectiveConfig !== "object") {
+    throw new AgentLensError("AgentLens init requires a configuration object.");
   }
 
   activeConfig = {
-    apiKey: readRequiredString(config.apiKey, "apiKey"),
-    endpoint: normalizeEndpoint(config.endpoint ?? DEFAULT_ENDPOINT),
-    timeoutMs: config.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : assertPositiveTimeout(config.timeoutMs),
-    allowBrowser: readOptionalBoolean(config.allowBrowser, "allowBrowser", false),
-    autoInstrumentFetch: readOptionalBoolean(config.autoInstrumentFetch, "autoInstrumentFetch", true),
+    apiKey: readRequiredString(effectiveConfig.apiKey, "apiKey"),
+    endpoint: normalizeEndpoint(effectiveConfig.endpoint ?? DEFAULT_ENDPOINT),
+    timeoutMs: effectiveConfig.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : assertPositiveTimeout(effectiveConfig.timeoutMs),
+    allowBrowser: readOptionalBoolean(effectiveConfig.allowBrowser, "allowBrowser", false),
+    autoInstrumentFetch: readOptionalBoolean(effectiveConfig.autoInstrumentFetch, "autoInstrumentFetch", true),
+    failover: readFailoverConfig(),
   };
   installFetchInstrumentation();
 }
 
+function readEnvironmentConfig(): Partial<AgentLensConfig> {
+  const environment = readProcessEnvironment();
+  const apiKey = environment.AGENTLENS_API_KEY?.trim();
+  const endpoint = environment.AGENTLENS_ENDPOINT?.trim();
+  if (!apiKey) {
+    throw new AgentLensError(
+      "AgentLens init was called without a configuration object and AGENTLENS_API_KEY is not set.",
+    );
+  }
+  return {
+    apiKey,
+    ...(endpoint ? { endpoint } : {}),
+  };
+}
+
+function readProcessEnvironment(): Record<string, string | undefined> {
+  return (globalThis as typeof globalThis & { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+}
+
 function assertFiniteNumber(value: unknown, name: string, minimum = 0): asserts value is number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < minimum) {
-    throw new AgentLensError(`Agentrelay ${name} must be a finite number greater than or equal to ${minimum}.`);
+    throw new AgentLensError(`AgentLens ${name} must be a finite number greater than or equal to ${minimum}.`);
   }
 }
 
 function assertOptionalInteger(value: unknown, name: string, minimum = 0): void {
   if (value !== undefined && (typeof value !== "number" || !Number.isInteger(value) || value < minimum)) {
-    throw new AgentLensError(`Agentrelay ${name} must be an integer greater than or equal to ${minimum}.`);
+    throw new AgentLensError(`AgentLens ${name} must be an integer greater than or equal to ${minimum}.`);
   }
 }
 
 function normalizeOptionalRequestUrl(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !value.trim()) {
-    throw new AgentLensError(`Agentrelay ${name} must be a non-empty http or https URL when supplied.`);
+    throw new AgentLensError(`AgentLens ${name} must be a non-empty http or https URL when supplied.`);
   }
   const sanitized = sanitizeRequestUrl(value.trim());
   if (!sanitized) {
-    throw new AgentLensError(`Agentrelay ${name} must be a valid http or https URL when supplied.`);
+    throw new AgentLensError(`AgentLens ${name} must be a valid http or https URL when supplied.`);
   }
   return sanitized;
 }
@@ -256,14 +287,14 @@ function normalizeOptionalEndpoint(value: unknown): string | undefined {
 function normalizeOptionalHttpMethod(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !/^[A-Za-z]+$/.test(value.trim())) {
-    throw new AgentLensError("Agentrelay httpMethod must contain only HTTP method letters when supplied.");
+    throw new AgentLensError("AgentLens httpMethod must contain only HTTP method letters when supplied.");
   }
   return value.trim().toUpperCase();
 }
 
 function buildPayload(event: TelemetryEvent): EventPayload {
   if (!event || typeof event !== "object") {
-    throw new AgentLensError("Agentrelay track requires a telemetry event object.");
+    throw new AgentLensError("AgentLens track requires a telemetry event object.");
   }
 
   const provider = readRequiredString(event.provider, "telemetry provider");
@@ -271,10 +302,10 @@ function buildPayload(event: TelemetryEvent): EventPayload {
   assertFiniteNumber(event.latencyMs, "latencyMs");
 
   if (typeof event.success !== "boolean") {
-    throw new AgentLensError("Agentrelay success must be a boolean.");
+    throw new AgentLensError("AgentLens success must be a boolean.");
   }
   if (event.statusCode !== undefined && (!Number.isInteger(event.statusCode) || event.statusCode < 100 || event.statusCode > 599)) {
-    throw new AgentLensError("Agentrelay statusCode must be an integer between 100 and 599.");
+    throw new AgentLensError("AgentLens statusCode must be an integer between 100 and 599.");
   }
   if (event.inputTokens !== undefined) assertOptionalInteger(event.inputTokens, "inputTokens");
   if (event.outputTokens !== undefined) assertOptionalInteger(event.outputTokens, "outputTokens");
@@ -282,10 +313,10 @@ function buildPayload(event: TelemetryEvent): EventPayload {
   if (event.estimatedCost !== undefined) assertFiniteNumber(event.estimatedCost, "estimatedCost");
 
   if (event.errorCategory !== undefined && (typeof event.errorCategory !== "string" || !event.errorCategory.trim())) {
-    throw new AgentLensError("Agentrelay errorCategory must be a non-empty string when supplied.");
+    throw new AgentLensError("AgentLens errorCategory must be a non-empty string when supplied.");
   }
   if (event.instrumentationType !== undefined && event.instrumentationType !== "native" && event.instrumentationType !== "generic") {
-    throw new AgentLensError("Agentrelay instrumentationType must be either native or generic.");
+    throw new AgentLensError("AgentLens instrumentationType must be either native or generic.");
   }
 
   const requestUrl = normalizeOptionalRequestUrl(event.requestUrl, "requestUrl");
@@ -340,11 +371,297 @@ async function readResponseUsage(response: Response) {
 function reportAutomaticTelemetry(event: TelemetryEvent, config: ActiveConfig): void {
   try {
     void deliver(buildPayload(event), config).catch((error: unknown) => {
-      console.warn("[Agentrelay] Automatic telemetry delivery failed.", error);
+      console.warn("[AgentLens] Automatic telemetry delivery failed.", error);
     });
   } catch (error) {
-    console.warn("[Agentrelay] Automatic telemetry enrichment failed.", error);
+    console.warn("[AgentLens] Automatic telemetry enrichment failed.", error);
   }
+}
+
+type AttemptOutcome =
+  | { kind: "response"; response: Response; latencyMs: number }
+  | { kind: "error"; error: unknown; latencyMs: number; userAborted: boolean }
+  | { kind: "slow"; latencyMs: number };
+
+/**
+ * Run one provider request, with an optional slow-request abort. When the
+ * slow timer fires first, the request is aborted and the fetch rejection is
+ * surfaced as a `slow` outcome instead of a hard error.
+ */
+async function attemptProviderCall(
+  perform: (requestInit: RequestInit) => Promise<Response>,
+  init: RequestInit | undefined,
+  slowMs: number,
+): Promise<AttemptOutcome> {
+  const userSignal = init?.signal ?? undefined;
+  const controller = new AbortController();
+  let signal: AbortSignal = controller.signal;
+  let slowCapable = true;
+  if (userSignal) {
+    if (typeof AbortSignal.any === "function") {
+      signal = AbortSignal.any([userSignal, controller.signal]);
+    } else {
+      slowCapable = false;
+    }
+  }
+  let slowFired = false;
+  const timer = slowMs > 0 && slowCapable
+    ? setTimeout(() => {
+        slowFired = true;
+        controller.abort();
+      }, slowMs)
+    : undefined;
+  const startedAt = startTimestamp();
+
+  try {
+    const response = await perform({ ...(init ?? {}), signal });
+    return { kind: "response", response, latencyMs: elapsedMilliseconds(startedAt) };
+  } catch (error) {
+    if (slowFired && userSignal?.aborted !== true) {
+      return { kind: "slow", latencyMs: elapsedMilliseconds(startedAt) };
+    }
+    return {
+      kind: "error",
+      error,
+      latencyMs: elapsedMilliseconds(startedAt),
+      userAborted: userSignal?.aborted === true,
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+type ObservedAttempt = {
+  provider: string;
+  model: string;
+  latencyMs: number;
+  requestUrl: string;
+  endpoint: string;
+  httpMethod: string;
+  retryCount: number;
+};
+
+function reportResponseTelemetry(response: Response, attempt: ObservedAttempt, config: ActiveConfig): void {
+  void readResponseUsage(response)
+    .then((usage) => {
+      reportAutomaticTelemetry(
+        {
+          provider: attempt.provider,
+          model: attempt.model,
+          latencyMs: attempt.latencyMs,
+          success: response.ok,
+          statusCode: response.status,
+          retryCount: attempt.retryCount,
+          requestUrl: attempt.requestUrl,
+          endpoint: attempt.endpoint,
+          httpMethod: attempt.httpMethod,
+          ...usage,
+          instrumentationType: "native",
+        },
+        config,
+      );
+    })
+    .catch((error: unknown) => {
+      console.warn("[AgentLens] Automatic telemetry enrichment failed.", error);
+    });
+}
+
+function reportFailureTelemetry(
+  attempt: ObservedAttempt,
+  errorCategory: string,
+  config: ActiveConfig,
+): void {
+  reportAutomaticTelemetry(
+    {
+      provider: attempt.provider,
+      model: attempt.model,
+      latencyMs: attempt.latencyMs,
+      success: false,
+      errorCategory,
+      retryCount: attempt.retryCount,
+      requestUrl: attempt.requestUrl,
+      endpoint: attempt.endpoint,
+      httpMethod: attempt.httpMethod,
+      instrumentationType: "native",
+    },
+    config,
+  );
+}
+
+function fallbackHeaders(init: RequestInit | undefined, authorization: string): Headers {
+  const headers = new Headers(init?.headers ?? undefined);
+  headers.delete("x-api-key");
+  headers.delete("x-goog-api-key");
+  headers.delete("anthropic-version");
+  headers.set("authorization", authorization);
+  return headers;
+}
+
+function describeOriginalFailure(outcome: Extract<AttemptOutcome, { kind: "error" | "slow" }>, provider: string): string {
+  return outcome.kind === "slow"
+    ? `was slow (${Math.round(outcome.latencyMs)} ms)`
+    : `failed (${inferErrorCategory(undefined, outcome.error) ?? "Request Error"})`;
+}
+
+function responseFailureReason(provider: string, response: Response): string {
+  return `failed (HTTP ${response.status})`;
+}
+
+async function observeSingleAttempt(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  metadata: NonNullable<ReturnType<typeof inspectProviderRequest>>,
+  config: ActiveConfig,
+): Promise<Response> {
+  const startedAt = startTimestamp();
+  try {
+    const response = await originalFetch!(input, init);
+    const latency = elapsedMilliseconds(startedAt);
+    recordProviderHealth(metadata.provider, response.ok, latency);
+    reportResponseTelemetry(
+      response,
+      {
+        provider: metadata.provider,
+        model: metadata.model!,
+        latencyMs: latency,
+        retryCount: 0,
+        requestUrl: metadata.requestUrl,
+        endpoint: metadata.endpoint,
+        httpMethod: metadata.httpMethod,
+      },
+      config,
+    );
+    return response;
+  } catch (error) {
+    const latency = elapsedMilliseconds(startedAt);
+    recordProviderHealth(metadata.provider, false, latency);
+    reportFailureTelemetry(
+      {
+        provider: metadata.provider,
+        model: metadata.model!,
+        latencyMs: latency,
+        retryCount: 0,
+        requestUrl: metadata.requestUrl,
+        endpoint: metadata.endpoint,
+        httpMethod: metadata.httpMethod,
+      },
+      inferErrorCategory(undefined, error) ?? "Network",
+      config,
+    );
+    throw error;
+  }
+}
+
+async function observeFailoverAttempts(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  metadata: NonNullable<ReturnType<typeof inspectProviderRequest>>,
+  config: ActiveConfig,
+  source: NonNullable<ReturnType<typeof parseFailoverSource>>,
+): Promise<Response> {
+  const chain = orderFailoverChain(config.failover, metadata.provider);
+  const environment = readProcessEnvironment();
+  const startedAt = startTimestamp();
+  const original = await attemptProviderCall(
+    (requestInit) => originalFetch!(input, requestInit),
+    init,
+    config.failover.slowMs,
+  );
+  const originalAttempt: ObservedAttempt = {
+    provider: metadata.provider,
+    model: source.model,
+    latencyMs: 0,
+    requestUrl: metadata.requestUrl,
+    endpoint: metadata.endpoint,
+    httpMethod: metadata.httpMethod,
+    retryCount: 0,
+  };
+  originalAttempt.latencyMs = original.latencyMs;
+
+  if (original.kind === "response") {
+    recordProviderHealth(metadata.provider, original.response.ok, original.latencyMs);
+    reportResponseTelemetry(original.response, originalAttempt, config);
+    if (original.response.ok || chain.length === 0 || !isFailoverResponse(original.response)) {
+      return original.response;
+    }
+  } else if (original.kind === "error") {
+    recordProviderHealth(metadata.provider, false, original.latencyMs);
+    reportFailureTelemetry(
+      originalAttempt,
+      inferErrorCategory(undefined, original.error) ?? "Network",
+      config,
+    );
+    if (original.userAborted || chain.length === 0) throw original.error;
+  } else {
+    recordProviderHealth(metadata.provider, false, original.latencyMs);
+    reportFailureTelemetry(originalAttempt, "Timeout", config);
+    if (chain.length === 0) {
+      throw new AgentLensError(
+        `AgentLens replaced a slow ${metadata.provider} request after ${Math.round(original.latencyMs)} ms, but no fallback provider was configured.`,
+      );
+    }
+  }
+
+  const originalReason =
+    original.kind === "response"
+      ? responseFailureReason(metadata.provider, original.response)
+      : describeOriginalFailure(original, metadata.provider);
+
+  let lastResponse: Response | undefined = original.kind === "response" ? original.response : undefined;
+  const originalError: unknown = original.kind === "error" ? original.error : undefined;
+
+  for (const step of chain) {
+    const args = buildFailoverArgs(step, source, environment);
+    if (!args) continue;
+    const attempt = await attemptProviderCall(
+      (requestInit) =>
+        originalFetch!(args.url, {
+          ...(requestInit ?? {}),
+          method: "POST",
+          headers: fallbackHeaders(init, args.authorization),
+          body: args.body,
+        }),
+      undefined,
+      config.failover.slowMs,
+    );
+    const fallbackAttempt: ObservedAttempt = {
+      provider: step.target.providerLabel,
+      model: args.model,
+      latencyMs: attempt.latencyMs,
+      requestUrl: args.url,
+      endpoint: `https://${step.target.host}`,
+      httpMethod: "POST",
+      retryCount: 0,
+    };
+
+    if (attempt.kind === "response") {
+      recordProviderHealth(step.target.providerLabel, attempt.response.ok, attempt.latencyMs);
+      reportResponseTelemetry(attempt.response, fallbackAttempt, config);
+      if (attempt.response.ok) {
+        console.info(`[AgentLens] ${metadata.provider} ${originalReason}; served by ${step.target.providerLabel} (${args.model}).`);
+        return attempt.response;
+      }
+      lastResponse = attempt.response;
+      if (!isFailoverResponse(attempt.response)) {
+        console.warn(`[AgentLens] Fallback ${step.target.providerLabel} returned HTTP ${attempt.response.status}; no further failover.`);
+        return attempt.response;
+      }
+      continue;
+    }
+
+    if (attempt.kind === "error") {
+      recordProviderHealth(step.target.providerLabel, false, attempt.latencyMs);
+      reportFailureTelemetry(fallbackAttempt, inferErrorCategory(undefined, attempt.error) ?? "Network", config);
+    } else {
+      recordProviderHealth(step.target.providerLabel, false, attempt.latencyMs);
+      reportFailureTelemetry(fallbackAttempt, "Timeout", config);
+    }
+  }
+
+  console.warn(`[AgentLens] ${metadata.provider} ${originalReason}; failover did not succeed.`);
+  if (originalError !== undefined) throw originalError;
+  if (lastResponse) return lastResponse;
+  throw new AgentLensError("AgentLens failover could not complete any provider request.");
 }
 
 function installFetchInstrumentation(): void {
@@ -358,50 +675,11 @@ function installFetchInstrumentation(): void {
       return originalFetch!(input, init);
     }
 
-    const startedAt = startTimestamp();
-    try {
-      const response = await originalFetch!(input, init);
-      void readResponseUsage(response)
-        .then((usage) => {
-          reportAutomaticTelemetry(
-            {
-              provider: metadata.provider,
-              model: metadata.model!,
-              latencyMs: elapsedMilliseconds(startedAt),
-              success: response.ok,
-              statusCode: response.status,
-              retryCount: 0,
-              requestUrl: metadata.requestUrl,
-              endpoint: metadata.endpoint,
-              httpMethod: metadata.httpMethod,
-              ...usage,
-              instrumentationType: "native",
-            },
-            config,
-          );
-        })
-        .catch((error: unknown) => {
-          console.warn("[Agentrelay] Automatic telemetry enrichment failed.", error);
-        });
-      return response;
-    } catch (error) {
-      reportAutomaticTelemetry(
-        {
-          provider: metadata.provider,
-          model: metadata.model,
-          latencyMs: elapsedMilliseconds(startedAt),
-          success: false,
-          errorCategory: inferErrorCategory(undefined, error),
-          retryCount: 0,
-          requestUrl: metadata.requestUrl,
-          endpoint: metadata.endpoint,
-          httpMethod: metadata.httpMethod,
-          instrumentationType: "native",
-        },
-        config,
-      );
-      throw error;
+    const source = config.failover.chain.length > 0 ? parseFailoverSource(metadata, init?.body) : undefined;
+    if (!source) {
+      return observeSingleAttempt(input, init, metadata, config);
     }
+    return observeFailoverAttempts(input, init, metadata, config, source);
   }) as typeof globalThis.fetch;
 
   try {
@@ -409,7 +687,7 @@ function installFetchInstrumentation(): void {
   } catch (cause) {
     originalFetch = undefined;
     instrumentedFetch = undefined;
-    throw new AgentLensError("Agentrelay could not install automatic fetch instrumentation in this runtime.", { cause });
+    throw new AgentLensError("AgentLens could not install automatic fetch instrumentation in this runtime.", { cause });
   }
 }
 
@@ -438,9 +716,9 @@ async function deliver(payload: EventPayload, config: ActiveConfig): Promise<Tel
       });
     } catch (cause) {
       if (controller.signal.aborted) {
-        throw new AgentLensError(`Agentrelay telemetry request timed out after ${config.timeoutMs} ms while posting to ${url}.`, { cause });
+        throw new AgentLensError(`AgentLens telemetry request timed out after ${config.timeoutMs} ms while posting to ${url}.`, { cause });
       }
-      throw new AgentLensError(`Agentrelay could not reach ${url}. Verify the endpoint and network connection.`, { cause });
+      throw new AgentLensError(`AgentLens could not reach ${url}. Verify the endpoint and network connection.`, { cause });
     }
 
     const requestId = response.headers.get("x-request-id") ?? undefined;
@@ -478,3 +756,16 @@ export async function track(event: TelemetryEvent): Promise<TelemetryDelivery> {
 const agentlens = { init, track };
 
 export default agentlens;
+
+// Zero-config start: `npm install agentlens`, set AGENTLENS_API_KEY (and any
+// provider keys you want available for failover), and the default client
+// instruments provider calls without an explicit init() call. Set
+// AGENTLENS_AUTO_INIT=false to require an explicit init() instead.
+if (typeof window === "undefined" && !/^(0|false|no|off)$/i.test(readProcessEnvironment().AGENTLENS_AUTO_INIT ?? "")) {
+  try {
+    init();
+  } catch {
+    // AGENTLENS_API_KEY is not set yet or the runtime rejects
+    // instrumentation; an explicit init() can still be called later.
+  }
+}
