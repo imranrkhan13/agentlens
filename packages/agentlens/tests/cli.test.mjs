@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const fixture = mkdtempSync(join(tmpdir(), "agentlens-cli-"));
-const cli = fileURLToPath(new URL("../bin/agentlens.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../bin/agentrelay.mjs", import.meta.url));
 
 try {
   writeFileSync(join(fixture, "package.json"), JSON.stringify({ type: "module", dependencies: { next: "15.0.0" } }));
@@ -14,7 +14,7 @@ try {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Installation verified/);
   assert.match(readFileSync(join(fixture, ".env.local"), "utf8"), /AGENTLENS_API_KEY=al_test_key/);
-  assert.match(readFileSync(join(fixture, "instrumentation.ts"), "utf8"), /agentlens\/register/);
+  assert.match(readFileSync(join(fixture, "instrumentation.ts"), "utf8"), /agentrelay-sdk\/register/);
   const config = JSON.parse(readFileSync(join(fixture, "agentlens.config.json"), "utf8"));
   assert.equal(config.framework, "nextjs");
   assert.equal(config.endpoint, "http://agentlens.test");

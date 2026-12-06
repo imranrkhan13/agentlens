@@ -53,7 +53,7 @@ The UI reads `GET /v1/stats`, `GET /v1/events`, and `GET /v1/providers` for the 
 
 The publishable universal TypeScript SDK is in `packages/agentlens`; the Python source remains in `sdk/python`. Do not place a project ingestion key in browser code while testing either package.
 
-For supported server-side OpenAI, Anthropic, Gemini, OpenRouter, Mistral, Groq, and Ollama `fetch` calls, add `AGENTLENS_API_KEY` to the server environment, install `agentlens`, and import `agentlens/register` once at server startup. This keeps existing provider calls unchanged while sending metadata-only telemetry. Custom providers use the explicit `agentlens.track(...)` fallback shown in the project setup screen.
+For supported server-side OpenAI, Anthropic, Gemini, OpenRouter, Mistral, Groq, and Ollama `fetch` calls, add `AGENTLENS_API_KEY` to the server environment, install `agentrelay-sdk`, and import `agentrelay-sdk/register` once at server startup. This keeps existing provider calls unchanged while sending metadata-only telemetry. Custom providers use the explicit `agentrelay.track(...)` fallback shown in the project setup screen.
 
 Set `NEXT_PUBLIC_AGENTLENS_API_URL` to the deployed API URL when hosting the app.
 

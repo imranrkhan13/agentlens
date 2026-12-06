@@ -17,7 +17,7 @@ export function RunnerCommand({ matchId, status }: { matchId: string; status: st
       const response = await fetch(`/api/provider-match/${matchId}/runner-token`, { method: "POST" });
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.detail || "Could not create a runner code.");
-      setCommand(`npx agentlens match --code ${payload.token} --workspace ${window.location.origin}`);
+      setCommand(`npx agentrelay match --code ${payload.token} --workspace ${window.location.origin}`);
     } catch (generateError) {
       setError(generateError instanceof Error ? generateError.message : "Could not create a runner code.");
     } finally {

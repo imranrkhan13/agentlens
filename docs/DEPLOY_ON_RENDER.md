@@ -126,13 +126,13 @@ Mistral, Groq, or Ollama through `fetch`:
 2. In that app's terminal, run:
 
    ```bash
-   npm install agentlens
+   npm install agentrelay-sdk
    ```
 
 3. Add this one line to the file that starts the server, before its AI calls:
 
    ```ts
-   import "agentlens/register";
+   import "agentrelay-sdk/register";
    ```
 
 4. Deploy that app and make one normal AI request.
@@ -142,7 +142,7 @@ Mistral, Groq, or Ollama through `fetch`:
 The existing supported AI calls are unchanged. AgentLens observes only safe
 metadata; it does not collect prompts, completions, provider headers, request
 bodies, or provider API keys. Custom AI services can use the small
-`agentlens.track(...)` fallback shown on the project setup screen.
+`agentrelay.track(...)` fallback shown on the project setup screen.
 
 ## Password reset email (recommended before inviting people)
 

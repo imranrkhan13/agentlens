@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentlens"
+name = "agentrelay"
 version = "0.1.0"
 description = "Privacy-safe telemetry for any AI provider"
 requires-python = ">=3.9"

@@ -130,7 +130,7 @@ function FirstRunDashboard() {
       </div>
       <ol className="first-run-steps">
         <li><span>1</span><Boxes /><div><b>Name the AI feature</b><p>Use plain language. No technical choices.</p></div></li>
-        <li><span>2</span><TerminalSquare /><div><b>Run one guided command</b><p><code>npx agentlens init</code> handles setup.</p></div></li>
+        <li><span>2</span><TerminalSquare /><div><b>Run one guided command</b><p><code>npx agentrelay init</code> handles setup.</p></div></li>
         <li><span>3</span><Activity /><div><b>Use your app normally</b><p>Health and activity appear automatically.</p></div></li>
       </ol>
     </section>
@@ -146,7 +146,7 @@ function WaitingDashboard({ projectId, projectName, refresh, checking }: { proje
     <PageHeader eyebrow="Setup" title={`${projectName} is ready to connect.`} description="Complete one guided command, then make a normal AI request." action={<Button variant="secondary" size="sm" onClick={refresh} disabled={checking}><RefreshCw className={`size-3.5 ${checking ? "animate-spin" : ""}`} />Check again</Button>} />
     <section className="waiting-dashboard">
       <div className="waiting-dashboard-copy"><span>Next action</span><h2>Finish the guided setup.</h2><p>Open your app setup, copy the private key, and run the command in your app folder. AgentLens will detect the first request automatically.</p><Button asChild variant="primary" size="lg"><Link href={`/app/projects/${projectId}`}>Continue setup <ArrowRight /></Link></Button></div>
-      <div className="waiting-dashboard-status"><span><i />Waiting for first activity</span><div><Activity /><p><b>No activity yet</b><small>This is normal until the command is installed and the AI feature is used once.</small></p></div><code>npx agentlens init</code></div>
+      <div className="waiting-dashboard-status"><span><i />Waiting for first activity</span><div><Activity /><p><b>No activity yet</b><small>This is normal until the command is installed and the AI feature is used once.</small></p></div><code>npx agentrelay init</code></div>
     </section>
     <section className="first-run-secondary"><Link href="/app/match"><Sparkles /><div><span>Choose with confidence</span><b>Compare AI providers while setup is in progress.</b></div><ArrowRight /></Link><Link href="/app/diagnostics"><ShieldCheck /><div><span>Something not connecting?</span><b>Run the connection check for a clear answer.</b></div><ArrowRight /></Link></section>
   </div>;

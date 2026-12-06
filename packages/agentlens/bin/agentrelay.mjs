@@ -8,6 +8,8 @@ import { stdin as input, stdout as output } from "node:process";
 import { runProviderMatch } from "./provider-match.mjs";
 
 const frameworks = new Set(["nextjs", "node", "express", "fastapi", "django", "laravel", "python", "other"]);
+const PACKAGE_NAME = "agentrelay-sdk";
+const PYTHON_PACKAGE_NAME = "agentrelay";
 
 function fail(message) {
   throw new Error(`[AgentLens] ${message}`);
@@ -28,7 +30,7 @@ function parseArgs(values) {
       if (!next || next.startsWith("--")) fail(`${value} needs a value.`);
       options[value.slice(2).replace(/-([a-z])/g, (_, character) => character.toUpperCase())] = next;
       index += 1;
-    } else fail(`I do not recognise ${value}. Run \`npx agentlens init\`.`);
+    } else fail(`I do not recognise ${value}. Run \`npx agentrelay init\`.`);
   }
   return options;
 }
@@ -42,7 +44,7 @@ function parseMatchArgs(values) {
       if (!next || next.startsWith("--")) fail(`${value} needs a value.`);
       options[value.slice(2)] = next;
       index += 1;
-    } else fail(`I do not recognise ${value}. Run \`npx agentlens match --help\`.`);
+    } else fail(`I do not recognise ${value}. Run \`npx agentrelay match --help\`.`);
   }
   return options;
 }
@@ -64,10 +66,10 @@ function detectFramework(cwd) {
 }
 
 function packageManager(cwd) {
-  if (hasFile(cwd, "pnpm-lock.yaml")) return ["pnpm", [["add", "agentlens"]]];
-  if (hasFile(cwd, "yarn.lock")) return ["yarn", [["add", "agentlens"]]];
-  if (hasFile(cwd, "bun.lockb") || hasFile(cwd, "bun.lock")) return ["bun", [["add", "agentlens"]]];
-  return ["npm", [["install", "agentlens"]]];
+  if (hasFile(cwd, "pnpm-lock.yaml")) return ["pnpm", ["add", PACKAGE_NAME]];
+  if (hasFile(cwd, "yarn.lock")) return ["yarn", ["add", PACKAGE_NAME]];
+  if (hasFile(cwd, "bun.lockb") || hasFile(cwd, "bun.lock")) return ["bun", ["add", PACKAGE_NAME]];
+  return ["npm", ["install", PACKAGE_NAME]];
 }
 
 function installPackage(cwd, framework, skipInstall) {
@@ -79,8 +81,7 @@ function installPackage(cwd, framework, skipInstall) {
   }
   if (["fastapi", "django", "python"].includes(framework)) {
     const python = process.platform === "win32" ? "py" : "python3";
-    const args = process.platform === "win32" ? ["-m", "pip", "install", "agentlens"] : ["-m", "pip", "install", "agentlens"];
-    execFileSync(python, args, { cwd, stdio: "inherit" });
+    execFileSync(python, ["-m", "pip", "install", PYTHON_PACKAGE_NAME], { cwd, stdio: "inherit" });
   }
 }
 
@@ -116,17 +117,17 @@ function injectNextRegistration(cwd) {
   const existing = candidates.map((candidate) => join(cwd, candidate)).find(existsSync);
   const file = existing || join(cwd, "instrumentation.ts");
   const current = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (current.includes("agentlens/register")) return file;
+  if (current.includes("agentrelay-sdk/register")) return file;
   if (!current) {
-    writeFileSync(file, 'export async function register() {\n  await import("agentlens/register");\n}\n', "utf8");
+    writeFileSync(file, 'export async function register() {\n  await import("agentrelay-sdk/register");\n}\n', "utf8");
     return file;
   }
   const registerPattern = /(export\s+(?:async\s+)?function\s+register\s*\([^)]*\)\s*\{)/;
   if (registerPattern.test(current)) {
-    writeFileSync(file, current.replace(registerPattern, '$1\n  await import("agentlens/register");'), "utf8");
+    writeFileSync(file, current.replace(registerPattern, '$1\n  await import("agentrelay-sdk/register");'), "utf8");
     return file;
   }
-  writeFileSync(file, `import "agentlens/register";\n${current}`, "utf8");
+  writeFileSync(file, `import "agentrelay-sdk/register";\n${current}`, "utf8");
   return file;
 }
 
@@ -134,10 +135,10 @@ function injectNodeRegistration(cwd, framework, entryOption) {
   if (framework === "nextjs") return injectNextRegistration(cwd);
   const file = findNodeEntry(cwd, entryOption);
   const current = readFileSync(file, "utf8");
-  if (current.includes("agentlens/register")) return file;
+  if (current.includes("agentrelay-sdk/register")) return file;
   const packageJson = readJson(join(cwd, "package.json"));
   const commonJs = extname(file) === ".cjs" || (extname(file) === ".js" && packageJson?.type !== "module");
-  const statement = commonJs ? 'require("agentlens/register");' : 'import "agentlens/register";';
+  const statement = commonJs ? 'require("agentrelay-sdk/register");' : 'import "agentrelay-sdk/register";';
   writeFileSync(file, `${statement}\n${current}`, "utf8");
   return file;
 }
@@ -157,8 +158,8 @@ function findPythonEntry(cwd, framework, option) {
 function injectPythonRegistration(cwd, framework, entryOption) {
   const file = findPythonEntry(cwd, framework, entryOption);
   const current = readFileSync(file, "utf8");
-  if (current.includes("agentlens.init")) return file;
-  const registration = 'import os\nimport agentlens\n\nagentlens.init(api_key=os.environ["AGENTLENS_API_KEY"], base_url=os.environ.get("AGENTLENS_ENDPOINT", "http://localhost:8001"))\n\n';
+  if (current.includes("agentrelay.init")) return file;
+  const registration = 'import os\nimport agentrelay\n\nagentrelay.init(api_key=os.environ["AGENTLENS_API_KEY"], base_url=os.environ.get("AGENTLENS_ENDPOINT", "http://localhost:8001"))\n\n';
   writeFileSync(file, `${registration}${current}`, "utf8");
   return file;
 }
@@ -193,14 +194,14 @@ async function init() {
   writeConfig(cwd, framework, endpoint, entry);
 
   const envSaved = readFileSync(envFile, "utf8").includes("AGENTLENS_API_KEY=");
-  const registered = entry ? readFileSync(entry, "utf8").includes("agentlens") : framework === "other" || framework === "laravel";
+  const registered = entry ? readFileSync(entry, "utf8").includes("agentrelay") : framework === "other" || framework === "laravel";
   if (!envSaved || !registered || !existsSync(join(cwd, "agentlens.config.json"))) fail("The installation check did not pass. No files were deleted; please run it again with --entry.");
   console.log("[AgentLens] ✓ Installation verified.");
   console.log("[AgentLens] Start your app, make one normal AI request, then return to AgentLens.");
 }
 
 function printUsage() {
-  console.log("AgentLens\n\nSet up monitoring:  npx agentlens init\nCompare AI providers: npx agentlens match --code YOUR_ONE_TIME_CODE\n\nSetup options: --api-key, --endpoint, --framework, --entry, --yes\nMatch options: --code, --workspace");
+  console.log("AgentLens\n\nSet up monitoring:  npx agentrelay init\nCompare AI providers: npx agentrelay match --code YOUR_ONE_TIME_CODE\n\nSetup options: --api-key, --endpoint, --framework, --entry, --yes\nMatch options: --code, --workspace");
 }
 
 const command = process.argv[2];

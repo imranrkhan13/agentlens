@@ -82,7 +82,7 @@ export default function SettingsPage() {
           <h2>AgentLens guides the rest.</h2>
           <ol>
             <li><span><Check aria-hidden="true" /></span><div><b>We create a private key</b><p>It belongs only to this app.</p></div></li>
-            <li><span>2</span><div><b>You run one command</b><p><code>npx agentlens init</code></p></div></li>
+            <li><span>2</span><div><b>You run one command</b><p><code>npx agentrelay init</code></p></div></li>
             <li><span>3</span><div><b>Use your AI normally</b><p>Your dashboard updates automatically.</p></div></li>
           </ol>
           <div className="onboarding-safe"><ShieldCheck aria-hidden="true" /><p><b>No provider key needed here.</b><br />AgentLens does not need your customer conversations.</p></div>

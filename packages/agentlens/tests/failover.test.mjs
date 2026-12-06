@@ -41,7 +41,7 @@ globalThis.fetch = async (input, init) => {
   throw new Error(`Unexpected request: ${url}`);
 };
 
-const agentlens = await import("agentlens");
+const agentlens = await import("agentrelay-sdk");
 agentlens.default.init({ apiKey: "test-key", endpoint: "http://agentlens.test" });
 
 const response = await fetch("https://api.openai.com/v1/chat/completions", {
