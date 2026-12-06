@@ -1,5 +1,5 @@
 {
-  "name": "agentlens",
+  "name": "agentrelay-sdk",
   "version": "0.3.0",
   "description": "Privacy-safe telemetry and automatic provider failover for AI apps.",
   "keywords": ["ai", "telemetry", "observability", "llm", "failover", "agentlens"],
@@ -8,7 +8,7 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "agentlens": "./bin/agentlens.mjs"
+    "agentrelay": "./bin/agentrelay.mjs"
   },
   "exports": {
     ".": {

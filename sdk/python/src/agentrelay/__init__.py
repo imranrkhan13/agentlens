@@ -71,7 +71,7 @@ def track(
     """Queue a privacy-safe event for any provider or custom model endpoint."""
 
     if _config is None:
-        raise RuntimeError("Call agentlens.init() before agentlens.track().")
+        raise RuntimeError("Call agentrelay.init() before agentrelay.track().")
     if not provider.strip() or not model.strip():
         raise ValueError("AgentLens telemetry requires a provider and model.")
     if latency_ms < 0:

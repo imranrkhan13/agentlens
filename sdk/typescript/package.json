@@ -1,7 +1,7 @@
 {
   "name": "@agentlens/legacy-typescript-sdk",
   "version": "0.1.0",
-  "description": "Legacy source location. Publish packages/agentlens as the agentlens npm package.",
+  "description": "Legacy source location. Publish packages/agentlens as the agentrelay-sdk npm package.",
   "private": true,
   "type": "module",
   "main": "./dist/index.js",

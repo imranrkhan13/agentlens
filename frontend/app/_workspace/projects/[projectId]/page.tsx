@@ -17,18 +17,18 @@ import { useProjectKeyReveal } from "@/components/workspace/project-key-reveal";
 import { useToast } from "@/components/ui/toast";
 
 function installCommand(_technology: ProjectTechnology) {
-  return "npx agentlens init";
+  return "npx agentrelay init";
 }
 
 function advancedHelp(technology: ProjectTechnology) {
   if (["fastapi", "django", "python"].includes(technology)) return `import os
-import agentlens
+import agentrelay
 
-agentlens.init(api_key=os.environ["AGENTLENS_API_KEY"])
+agentrelay.init(api_key=os.environ["AGENTLENS_API_KEY"])
 
 # Make your normal supported AI calls as usual.`;
   return `// The command creates this for supported JavaScript apps:
-import "agentlens/register";
+import "agentrelay-sdk/register";
 
 // Make your normal supported AI calls as usual.`;
 }

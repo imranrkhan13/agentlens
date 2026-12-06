@@ -7,7 +7,7 @@ completions, request bodies, authorization headers, or API keys.
 ## Install in two steps
 
 ```bash
-npm install agentlens
+npm install agentrelay-sdk
 ```
 
 Then put your keys in the environment and you are done:
@@ -22,16 +22,16 @@ MISTRAL_API_KEY=...                          # optional
 OPENROUTER_API_KEY=...                       # optional
 ```
 
-Importing `agentlens` in server-side code is enough. It reads the key and
+Importing `agentrelay-sdk` in server-side code is enough. It reads the key and
 endpoint from the environment and starts observing supported provider fetch
 calls (OpenAI, Anthropic, Gemini, OpenRouter, Mistral, Groq, and Ollama)
 without touching your call sites:
 
 ```js
-import "agentlens";
+import "agentrelay-sdk";
 ```
 
-Set `AGENTLENS_AUTO_INIT=false` if you prefer the explicit `agentlens.init()`
+Set `AGENTLENS_AUTO_INIT=false` if you prefer the explicit `agentrelay.init()`
 control described below.
 
 ## Replace failing or slow providers automatically
@@ -59,7 +59,7 @@ telemetry. The original response body is used when failover is impossible.
 Create a project in AgentLens first, then open a terminal in your app folder:
 
 ```bash
-npx agentlens init
+npx agentrelay init
 ```
 
 The guided setup asks for your private project key, detects a supported app,
@@ -80,7 +80,7 @@ and choose the providers you want to compare. AgentLens creates visible,
 synthetic checks and gives you one short-lived command:
 
 ```bash
-npx agentlens match --code YOUR_ONE_TIME_CODE
+npx agentrelay match --code YOUR_ONE_TIME_CODE
 ```
 
 The runner reads supported provider credentials from your existing local
@@ -96,13 +96,13 @@ Supported local credentials include `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 ## Manual setup and custom AI services
 
 ```ts
-import agentlens from "agentlens";
+import agentrelay from "agentrelay-sdk";
 
-agentlens.init({
+agentrelay.init({
   apiKey: process.env.AGENTLENS_API_KEY!,
 });
 
-await agentlens.track({
+await agentrelay.track({
   provider: "OpenAI",
   model: "gpt-4.1",
   latencyMs: 200,
@@ -114,7 +114,7 @@ await agentlens.track({
 by supplying its API root (not `/v1`):
 
 ```ts
-agentlens.init({
+agentrelay.init({
   apiKey: process.env.AGENTLENS_API_KEY!,
   endpoint: "https://api.example.com",
 });
@@ -123,7 +123,7 @@ agentlens.init({
 Named imports are supported too:
 
 ```ts
-import { init, track } from "agentlens";
+import { init, track } from "agentrelay-sdk";
 
 init({ apiKey: process.env.AGENTLENS_API_KEY! });
 await track({ provider: "custom-provider", model: "model-name", latencyMs: 42, success: true });
@@ -140,7 +140,7 @@ or initialize this package in browser code in production. Local browser testing
 is available with an explicit warning:
 
 ```ts
-agentlens.init({
+agentrelay.init({
   apiKey: process.env.AGENTLENS_API_KEY!,
   allowBrowser: true,
 });
@@ -155,7 +155,7 @@ In either case the SDK emits:
 
 ## Automatic AI-service activity
 
-`init` (and the simpler `agentlens/register` import) automatically observes
+`init` (and the simpler `agentrelay-sdk/register` import) automatically observes
 `fetch` calls to supported provider API hosts:
 OpenAI, Anthropic, Gemini, OpenRouter, Mistral, Groq, and Ollama. Existing
 calls continue to use the same URL and request body; AgentLens sends a separate
@@ -174,7 +174,7 @@ and credentials are never sent. If AgentLens cannot determine a model, it does
 not create an automatic event. Disable the observer when needed:
 
 ```ts
-agentlens.init({
+agentrelay.init({
   apiKey: process.env.AGENTLENS_API_KEY!,
   autoInstrumentFetch: false,
 });
@@ -220,6 +220,6 @@ after creation, then run the included package self-import example:
 AGENTLENS_API_KEY=your_project_key npm run verify:local
 ```
 
-The example imports `agentlens` by package name, initializes it, and sends a
+The example imports `agentrelay-sdk` by package name, initializes it, and sends a
 real event. It prints the accepted HTTP status and request ID without printing
 the API key.

@@ -82,11 +82,11 @@ async function deliver(event: GenericTelemetryEvent, config: ActiveConfig) {
  */
 export function track(event: GenericTelemetryEvent): void {
   assertServerRuntime();
-  if (!activeConfig) throw new Error("Call agentlens.init() before agentlens.track().");
+  if (!activeConfig) throw new Error("Call agentrelay.init() before agentrelay.track().");
   validateEvent(event);
   void deliver(event, activeConfig);
 }
 
-const agentlens = { init, track };
+const agentrelay = { init, track };
 
-export default agentlens;
+export default agentrelay;

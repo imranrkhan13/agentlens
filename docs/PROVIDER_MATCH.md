@@ -13,7 +13,7 @@ to AgentLens.
 3. Choose two to six providers and review the generated synthetic checks.
 4. Generate a one-time runner code. It expires after 30 minutes and is stored
    only as a SHA-256 digest.
-5. Run the displayed `npx agentlens match` command locally.
+5. Run the displayed `npx agentrelay match` command locally.
 6. Review the recommendation and every component score in AgentLens.
 
 ## Local credentials

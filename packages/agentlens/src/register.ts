@@ -1,8 +1,8 @@
 /**
  * Zero-config server registration for supported fetch-based AI providers.
  *
- * Put `import "agentlens/register"` in the file that starts your Node server
- * after setting AGENTLENS_API_KEY (or just `import "agentlens"` — both paths
+ * Put `import "agentrelay-sdk/register"` in the file that starts your Node server
+ * after setting AGENTLENS_API_KEY (or just `import "agentrelay-sdk"` — both paths
  * read the environment). The default client then observes supported provider
  * fetch requests without changing those provider call sites.
  */

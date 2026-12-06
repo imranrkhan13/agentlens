@@ -748,16 +748,16 @@ async function deliver(payload: EventPayload, config: ActiveConfig): Promise<Tel
 export async function track(event: TelemetryEvent): Promise<TelemetryDelivery> {
   assertServerRuntime(activeConfig?.allowBrowser ?? false);
   if (!activeConfig) {
-    throw new AgentLensError("Call agentlens.init() before agentlens.track().");
+    throw new AgentLensError("Call agentrelay.init() before agentrelay.track().");
   }
   return deliver(buildPayload(event), activeConfig);
 }
 
-const agentlens = { init, track };
+const agentrelay = { init, track };
 
-export default agentlens;
+export default agentrelay;
 
-// Zero-config start: `npm install agentlens`, set AGENTLENS_API_KEY (and any
+// Zero-config start: `npm install agentrelay-sdk`, set AGENTLENS_API_KEY (and any
 // provider keys you want available for failover), and the default client
 // instruments provider calls without an explicit init() call. Set
 // AGENTLENS_AUTO_INIT=false to require an explicit init() instead.
